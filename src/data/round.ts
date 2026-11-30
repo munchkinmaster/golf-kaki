@@ -181,6 +181,43 @@ export function getBackNineNet(players: PlayerKey[], gross: GrossMap, frontNineD
   return restrikeNet(players, frontNineDeals, frontRank(holes, schedule), indicesForHoleNumbers(firstNinePlayed), gross, holes);
 }
 
+/**
+ * The pairs whose persisted back-9 deal this viewer should (re)write: both
+ * cards' front 9 complete, a pair this viewer may write, the persisted value
+ * differs from what this viewer computes — and this viewer hasn't already
+ * written that exact value.
+ *
+ * That last condition stops a write war. When two phones compute different
+ * values (they've seen different front-9 scores), each one "corrects" the
+ * other's write: A writes 1, B sees 1 and writes 2, A sees 2 and writes 1,
+ * forever. Every write reloads the whole round on both phones. On 2026-11-20
+ * this kept going all through the turn, and with the roster order unstable
+ * the Scorecard's columns swapped on every reload. Writing each computed
+ * value only once means the last writer wins and both phones then show that
+ * persisted value. A changed input (a score correction) still gets
+ * written, since it gives a new value.
+ */
+export function backNineWritesNeeded(opts: {
+  players: PlayerKey[];
+  frontNineComplete: Set<PlayerKey>;
+  canWrite: (a: PlayerKey, b: PlayerKey) => boolean;
+  persisted: Record<string, number | null>;
+  net: Record<string, number>;
+  lastWritten: Map<string, number>;
+}): [PlayerKey, PlayerKey][] {
+  return buildAllPairs(opts.players).filter(([a, b]) => {
+    const key = pairKey(a, b);
+    const value = opts.net[key] ?? 0;
+    return (
+      opts.frontNineComplete.has(a) &&
+      opts.frontNineComplete.has(b) &&
+      opts.canWrite(a, b) &&
+      opts.persisted[key] !== value &&
+      opts.lastWritten.get(key) !== value
+    );
+  });
+}
+
 /** Re-struck from the first-9-played record — the deal that applies to the last 9 holes played in an 18-hole/9-strokes-basis match. */
 export function getBackNineDeals(players: PlayerKey[], gross: GrossMap, frontNineDeals: StrokeDeal[], holes: Hole[], schedule: RoundSchedule): StrokeDeal[] {
   return netToDeals(getBackNineNet(players, gross, frontNineDeals, holes, schedule));

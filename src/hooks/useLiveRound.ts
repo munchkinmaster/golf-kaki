@@ -21,6 +21,7 @@ import { fetchMatchLobby, fetchMatchups, upsertMatchup } from '../data/matches';
 import type { MatchStatus, MatchupPair, StrokeMode } from '../data/matches';
 import { fetchCourseCatalog, getComboHoles } from '../data/courses';
 import {
+  backNineWritesNeeded,
   buildAllPairs,
   buildPlayOrder,
   computeThru,
@@ -141,6 +142,8 @@ export function useLiveRound(matchId: string) {
   // render needs to react to.
   const scoreEditsRef = useRef(new LocalEdits());
   const pairEditsRef = useRef(new LocalEdits());
+  // The back-9 value this instance last wrote per pair — see backNineWritesNeeded.
+  const backNineWrittenRef = useRef(new Map<string, number>());
 
   const rosterIds = useMemo(() => roster.map((p) => p.playerId), [roster]);
   const schedule: RoundSchedule = useMemo(() => ({ holesToPlay, strokesBasis, startHole }), [holesToPlay, strokesBasis, startHole]);
@@ -381,15 +384,20 @@ export function useLiveRound(matchId: string) {
     if (schedule.holesToPlay !== 18 || schedule.strokesBasis !== 9) return;
 
     const net = backNineNet;
-    const rowByPair = new Map(matchupRows.map((m) => [pairKey(m.playerAId, m.playerBId), m]));
-    const stalePairs = buildAllPairs(rosterIds)
-      // Both cards complete — otherwise this pair's entry in `net` was read
-      // off holes `gross` filled in with par (see that memo), which is a
-      // guess, and persisting a guess is how it stops being correctable.
-      .filter(([a, b]) => frontNineComplete.has(a) && frontNineComplete.has(b))
-      .filter(([a, b]) => isHostViewer || a === viewerId || b === viewerId)
-      .filter(([a, b]) => rowByPair.get(pairKey(a, b))?.backNineStrokes !== (net[pairKey(a, b)] ?? 0));
+    // Both cards complete is required — otherwise this pair's entry in `net`
+    // was read off holes `gross` filled in with par (see that memo), which is
+    // a guess, and persisting a guess is how it stops being correctable.
+    const written = backNineWrittenRef.current;
+    const stalePairs = backNineWritesNeeded({
+      players: rosterIds,
+      frontNineComplete,
+      canWrite: (a, b) => isHostViewer || a === viewerId || b === viewerId,
+      persisted: Object.fromEntries(matchupRows.map((m) => [pairKey(m.playerAId, m.playerBId), m.backNineStrokes])),
+      net,
+      lastWritten: written,
+    });
     if (stalePairs.length === 0) return;
+    stalePairs.forEach(([a, b]) => written.set(pairKey(a, b), net[pairKey(a, b)] ?? 0));
 
     // refreshMatchSync, not the local `load()` bypass: `load()` only updates
     // THIS instance's own state, leaving liveMatchSync's shared cache (what
@@ -403,7 +411,8 @@ export function useLiveRound(matchId: string) {
     // and them agreeing at the next incidental fetch.
     Promise.all(stalePairs.map(([a, b]) => upsertMatchupBackNine(matchId, a, b, net[pairKey(a, b)] ?? 0)))
       .then(() => refreshMatchSync(`round-${matchId}`))
-      .catch(() => {});
+      // A failed write never landed, so it mustn't count as "already written".
+      .catch(() => stalePairs.forEach(([a, b]) => written.delete(pairKey(a, b))));
   }, [schedule, frontNineComplete, rosterIds, backNineNet, matchupRows, isHostViewer, viewerId, matchId]);
 
   function adjustScore(playerId: string, holeIndex: number, delta: number) {
