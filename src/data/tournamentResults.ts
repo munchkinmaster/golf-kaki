@@ -58,7 +58,10 @@ async function fetchSeats(matchId: string): Promise<SeatRow[]> {
       .from('match_players')
       .select('player_id, is_host, status, handicap_at_time, playing_handicap, handicap_override, profiles ( display_name )')
       .eq('match_id', matchId)
-      .order('joined_at');
+      // Seats are inserted together and share joined_at — tie-break so the order is stable (see fetchMatchLobby).
+      .order('joined_at')
+      .order('is_host', { ascending: false })
+      .order('player_id');
     if (error) throw error;
     return data as unknown as SeatRow[];
   });

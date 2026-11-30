@@ -481,7 +481,10 @@ export async function fetchTournamentLobby(tournamentId: string, matchId: string
       .from('match_players')
       .select('player_id, is_host, handicap_at_time, status, tee_color, playing_handicap, handicap_override, skins_opt_in, card_confirmed_at, profiles ( display_name )')
       .eq('match_id', match.id)
-      .order('joined_at');
+      // Seats are inserted together and share joined_at — tie-break so the order is stable (see fetchMatchLobby).
+      .order('joined_at')
+      .order('is_host', { ascending: false })
+      .order('player_id');
     if (pError) throw pError;
     const rows = playerRows as unknown as PlayerRow[];
 

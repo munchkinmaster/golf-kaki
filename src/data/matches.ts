@@ -186,7 +186,14 @@ export async function fetchMatchLobby(matchId: string): Promise<MatchLobby> {
         // Invited-but-not-yet-accepted friends don't count as seated — they show
         // as an open slot until they accept from their own Home notification.
         .eq('status', 'joined')
-        .order('joined_at'),
+        // Tie-breaks matter: creating a round seats every player in ONE insert,
+        // so they all share the same joined_at (now() is per transaction), and
+        // Postgres is free to return ties in any order — the Scorecard's
+        // columns used to swap places on every refetch. Host first, then a
+        // fixed order.
+        .order('joined_at')
+        .order('is_host', { ascending: false })
+        .order('player_id'),
     ]);
     if (matchError) throw matchError;
     if (playersError) throw playersError;
