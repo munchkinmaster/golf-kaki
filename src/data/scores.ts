@@ -42,19 +42,51 @@ export async function saveScore(matchId: string, playerId: string, holeNumber: n
 }
 
 /**
- * Persists one pair's re-struck back-9 deal. Omits `front_nine_strokes` from
- * the payload on purpose: on conflict, Postgrest only updates columns it was
- * given, so an existing front-9 value is left untouched; on first insert for
- * a pair nobody ever configured in the Lobby, the column's own `default 0`
- * fills in. Idempotent — safe to retry or to have two clients race on it.
+ * Persists one pair's re-struck back-9 deal. `playerAId` < `playerBId`
+ * (canonical order), and both stroke values use the column's sign convention:
+ * positive = a gives b.
+ *
+ * An existing row only has `back_nine_strokes` changed — its front-9 deal is
+ * whatever the Lobby saved, and this must not touch it.
+ *
+ * With no row yet, the row is created with `frontNineStrokes`: the front-9
+ * deal the round has actually been playing to, which useLiveRound seeds from
+ * the kaki ledger when a pair has no row. This used to leave the column out
+ * and let its `default 0` fill in — so on 2026-12-06 (PJ5N), a pair that had
+ * no row when the round started played the front 9 on its carried-over 6
+ * strokes, and the moment hole 9 was scored this write created the row with a
+ * front-9 deal of 0. Every screen then re-read 0: the stroke flags vanished,
+ * the front 9's wins and losses were re-decided at scratch, and the host had
+ * to set 6 again by hand in the in-round Lobby.
+ *
+ * Idempotent — safe to retry or to have two clients race on it (both derive
+ * the same front-9 seed).
  */
-export async function upsertMatchupBackNine(matchId: string, playerAId: string, playerBId: string, backNineStrokes: number): Promise<void> {
+export async function upsertMatchupBackNine(
+  matchId: string,
+  playerAId: string,
+  playerBId: string,
+  backNineStrokes: number,
+  frontNineStrokes: number,
+): Promise<void> {
   await withRetry(async () => {
-    const [player_a_id, player_b_id] = playerAId < playerBId ? [playerAId, playerBId] : [playerBId, playerAId];
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('game_matchups')
-      .upsert({ match_id: matchId, player_a_id, player_b_id, back_nine_strokes: backNineStrokes }, { onConflict: 'match_id,player_a_id,player_b_id' });
+      .update({ back_nine_strokes: backNineStrokes })
+      .eq('match_id', matchId)
+      .eq('player_a_id', playerAId)
+      .eq('player_b_id', playerBId)
+      .select('id');
     if (error) throw error;
+    if ((data ?? []).length > 0) return;
+
+    const { error: insertError } = await supabase
+      .from('game_matchups')
+      .upsert(
+        { match_id: matchId, player_a_id: playerAId, player_b_id: playerBId, front_nine_strokes: frontNineStrokes, back_nine_strokes: backNineStrokes },
+        { onConflict: 'match_id,player_a_id,player_b_id' },
+      );
+    if (insertError) throw insertError;
   });
 }
 

@@ -409,11 +409,16 @@ export function useLiveRound(matchId: string) {
     // buildBackNineDeals derives the deal locally rather than waiting on this
     // write, but still the difference between every screen agreeing at once
     // and them agreeing at the next incidental fetch.
-    Promise.all(stalePairs.map(([a, b]) => upsertMatchupBackNine(matchId, a, b, net[pairKey(a, b)] ?? 0)))
+    // The front-9 deal goes along so a pair with no row yet is created with the
+    // deal it has actually been playing to, not a 0 — see upsertMatchupBackNine.
+    const frontByPair = new Map(pairSettings.map((p) => [pairKey(p.playerAId, p.playerBId), p.aGives ? p.strokes : -p.strokes]));
+    Promise.all(
+      stalePairs.map(([a, b]) => upsertMatchupBackNine(matchId, a, b, net[pairKey(a, b)] ?? 0, frontByPair.get(pairKey(a, b)) ?? 0)),
+    )
       .then(() => refreshMatchSync(`round-${matchId}`))
       // A failed write never landed, so it mustn't count as "already written".
       .catch(() => stalePairs.forEach(([a, b]) => written.delete(pairKey(a, b))));
-  }, [schedule, frontNineComplete, rosterIds, backNineNet, matchupRows, isHostViewer, viewerId, matchId]);
+  }, [schedule, frontNineComplete, rosterIds, backNineNet, matchupRows, pairSettings, isHostViewer, viewerId, matchId]);
 
   function adjustScore(playerId: string, holeIndex: number, delta: number) {
     // Mirrors scores' own RLS (20260827140000_lock_scores_after_finish.sql)

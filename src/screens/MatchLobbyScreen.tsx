@@ -287,6 +287,16 @@ export function MatchLobbyScreen({ navigation, route }: Props) {
 
   async function handleStartRound() {
     if (!viewerId || !isHostViewer || starting) return;
+    // Every pair must have its strokes loaded before Start, because Start is
+    // what saves them. A lobby whose strokes fetch failed (or hadn't landed)
+    // used to start with no pairs at all, leaving the round with no
+    // game_matchups rows — the setup behind 2026-12-06's front-9 deal
+    // dropping to 0 at the turn (see upsertMatchupBackNine).
+    if (pairSettings.length !== buildAllPairs(players.map((p) => p.playerId)).length) {
+      setLoadError('Still loading everyone’s strokes. Give it a second and try again.');
+      load().catch(() => {});
+      return;
+    }
     setStarting(true);
     setLoadError(null);
     if (settingsSyncTimer.current) clearTimeout(settingsSyncTimer.current);
@@ -298,9 +308,9 @@ export function MatchLobbyScreen({ navigation, route }: Props) {
       // Persists EVERY pair's front-9 deal now, not just ones a player happened
       // to touch — otherwise an untouched pair stays ephemeral (re-derived
       // client-side from the kaki ledger on every load) until the back-9
-      // re-strike writes its first game_matchups row and silently defaults
-      // front_nine_strokes to 0 (see upsertMatchupBackNine's own comment),
-      // discarding whatever carry-forward should have applied. Also closes a
+      // re-strike writes its first game_matchups row at the turn (which now
+      // carries the seeded front-9 deal, but the round's deals shouldn't hang
+      // on that catch-up — see upsertMatchupBackNine). Also closes a
       // multi-client race: two players' phones independently computing and
       // writing that same first row at the turn, with no coordination beyond
       // last-write-wins, can't happen if the row already exists by kickoff.
