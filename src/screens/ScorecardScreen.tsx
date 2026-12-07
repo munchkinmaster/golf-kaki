@@ -20,6 +20,7 @@ import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
+import { StrokeChangeNotice } from '../components/StrokeChangeNotice';
 import { BackNineStrokesPendingNotice } from '../components/BackNineStrokesPendingNotice';
 import { ScoreBadge } from '../components/ScoreBadge';
 import type { UnlockCelebration } from '../components/UnlockCelebrationModal';
@@ -115,6 +116,8 @@ export function ScorecardScreen({ navigation, route }: Props) {
     matchStatus,
     hasData,
     refresh: refreshRound,
+    strokeChanges,
+    dismissStrokeChanges,
   } = useLiveRound(matchId);
 
   useFinishRedirect(
@@ -407,6 +410,16 @@ export function ScorecardScreen({ navigation, route }: Props) {
         </View>
 
         <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+{strokeChanges.length > 0 ? (
+            <StrokeChangeNotice
+              changes={strokeChanges}
+              roster={roster}
+              viewerId={viewerId}
+              canFix={isHostViewer}
+              onOpenLobby={() => navigation.navigate('InGameLobby', { matchId, matchName, courseName, gameModeName })}
+              onDismiss={dismissStrokeChanges}
+            />
+          ) : null}
           {backNineStrokesPending ? (
             <BackNineStrokesPendingNotice
               blockers={blockedBy}

@@ -10,7 +10,7 @@
  * showing that match without needing a React context.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import type { MatchupEditorPlayer, PairSetting } from '../components/MatchupEditor';
 import { recalculateAndSaveMomentBadges } from '../data/badgeMoments';
@@ -37,6 +37,16 @@ import type { LedgerDeal } from '../data/scores';
 import { useAuth } from '../state/AuthContext';
 import { joinMatchSync, refreshMatchSync } from '../lib/liveMatchSync';
 import { LocalEdits } from '../lib/localEdits';
+import {
+  addStrokeChanges,
+  detectStrokeChanges,
+  dismissStrokeChanges,
+  getStrokeChanges,
+  ownStrokeWrites,
+  recordOwnStrokeWrite,
+  subscribeStrokeChanges,
+} from '../lib/strokeChangeNotices';
+import type { SignedDeals } from '../lib/strokeChangeNotices';
 
 export type LiveRoundPlayer = MatchupEditorPlayer & { isHost: boolean };
 
@@ -420,6 +430,24 @@ export function useLiveRound(matchId: string) {
       .catch(() => stalePairs.forEach(([a, b]) => written.delete(pairKey(a, b))));
   }, [schedule, frontNineComplete, rosterIds, backNineNet, matchupRows, pairSettings, isHostViewer, viewerId, matchId]);
 
+  // Announce a pair's front-9 deal changing mid-round unless this phone made
+  // the change — see lib/strokeChangeNotices.ts. The baseline is the first
+  // reading this screen sees once the round is live, so opening a screen never
+  // announces anything by itself.
+  const lastSeenFrontRef = useRef<SignedDeals | null>(null);
+  useEffect(() => {
+    if (!hasData || matchStatus !== 'live' || pairSettings.length === 0) return;
+    const next: SignedDeals = Object.fromEntries(pairSettings.map((p) => [pairKey(p.playerAId, p.playerBId), p.aGives ? p.strokes : -p.strokes]));
+    const prev = lastSeenFrontRef.current;
+    lastSeenFrontRef.current = next;
+    if (prev) addStrokeChanges(matchId, detectStrokeChanges(prev, next, ownStrokeWrites(matchId)));
+  }, [hasData, matchStatus, pairSettings, matchId]);
+
+  const strokeChanges = useSyncExternalStore(
+    useCallback((listener: () => void) => subscribeStrokeChanges(matchId, listener), [matchId]),
+    () => getStrokeChanges(matchId),
+  );
+
   function adjustScore(playerId: string, holeIndex: number, delta: number) {
     // Mirrors scores' own RLS (20260827140000_lock_scores_after_finish.sql)
     // — this hook had no editability guard at all before (ScorecardScreen's
@@ -443,6 +471,7 @@ export function useLiveRound(matchId: string) {
   function persistPair(pair: PairSetting) {
     const mode: StrokeMode = pair.aGives ? 'give' : 'get';
     const key = pairKey(pair.playerAId, pair.playerBId);
+    recordOwnStrokeWrite(matchId, key, pair.aGives ? pair.strokes : -pair.strokes);
     pairEditsRef.current.write(key, () => upsertMatchup(matchId, pair.playerAId, pair.playerBId, pair.strokes, mode)).catch(() => {
       setError("Couldn't save that stroke change — try again.");
       load().catch(() => {});
@@ -548,5 +577,8 @@ export function useLiveRound(matchId: string) {
     adjustPairStrokes,
     setPairAGives,
     finishRound,
+    /** Pairs whose front-9 deal changed mid-round without this phone changing it — see lib/strokeChangeNotices.ts. */
+    strokeChanges,
+    dismissStrokeChanges: () => dismissStrokeChanges(matchId),
   };
 }

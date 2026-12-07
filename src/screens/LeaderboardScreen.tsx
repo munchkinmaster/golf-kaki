@@ -17,6 +17,7 @@ import { Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, Vi
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
+import { StrokeChangeNotice } from '../components/StrokeChangeNotice';
 import { BackNineStrokesPendingNotice } from '../components/BackNineStrokesPendingNotice';
 import { holeUpValue, money, record, runningUp, upLabel } from '../data/round';
 import type { GrossMap, Hole, RoundSchedule, StrokeDeal } from '../data/round';
@@ -145,6 +146,7 @@ export function LeaderboardScreen({ navigation, route }: Props) {
   const {
     loading,
     viewerId,
+    isHostViewer,
     roster,
     holes,
     schedule,
@@ -159,6 +161,8 @@ export function LeaderboardScreen({ navigation, route }: Props) {
     matchStatus,
     hasData,
     refresh: refreshRound,
+    strokeChanges,
+    dismissStrokeChanges,
   } = useLiveRound(matchId);
 
   useFinishRedirect(
@@ -248,6 +252,16 @@ export function LeaderboardScreen({ navigation, route }: Props) {
               card with a front-9 gap pins THRU (computeThru is the group's
               shortest card) and, with it, every money total — which is summed
               over playOrder.slice(0, thru). */}
+{strokeChanges.length > 0 ? (
+            <StrokeChangeNotice
+              changes={strokeChanges}
+              roster={roster}
+              viewerId={viewerId}
+              canFix={isHostViewer}
+              onOpenLobby={() => navigation.navigate('InGameLobby', { matchId, matchName, courseName, gameModeName })}
+              onDismiss={dismissStrokeChanges}
+            />
+          ) : null}
           {backNineStrokesPending ? <BackNineStrokesPendingNotice blockers={blockedBy} canEdit={false} /> : null}
 
           <View style={styles.standingsRow}>
